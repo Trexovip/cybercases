@@ -24,7 +24,6 @@ COPY server/ ./
 COPY --from=client /app/client/dist /app/client/dist
 COPY docker-start.sh /app/docker-start.sh
 RUN sed -i "s/\r$//" /app/docker-start.sh && chmod +x /app/docker-start.sh && mkdir -p /data && chown node:node /data
-VOLUME ["/data"]
 EXPOSE 4000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||4000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 # Starts as root only to fix the volume's owner; PostgreSQL and the app run as the "node" user.
