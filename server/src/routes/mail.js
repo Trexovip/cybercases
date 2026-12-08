@@ -9,6 +9,7 @@ import { loadSmtp, makeTransport, emailEnabled, smtpSource } from '../mailer.js'
 import { testMailbox, pollMailbox, imapReady, imapError } from '../inbox.js';
 import { ruleMatches, readWithLabels, clearRuleCache, LABEL_FIELDS, keywordsOf } from '../mailrules.js';
 import { readWithRules } from '../notice.js';
+import { ZOHO_DCS, ZOHO_SCOPES, exchangeCode, zohoAccounts, zohoFolders, testZoho, forgetToken } from '../zoho.js';
 
 const r = express.Router();
 const admin = requireRole('admin');
@@ -22,7 +23,9 @@ const mbSchema = z.object({
   folder: z.string().trim().max(120).default('INBOX'), pollMinutes: z.coerce.number().int().min(1).max(1440).default(5),
   onlyRules: z.boolean().default(true), markRead: z.boolean().default(false), backfillDays: z.coerce.number().int().min(0).max(90).default(3), active: z.boolean().default(true)
 });
-const mbDTO = m => ({ id: m.id, name: m.name, host: m.host, port: m.port, tls: m.tls, username: m.username, passwordSet: !!m.password_enc, folder: m.folder, pollMinutes: m.poll_minutes,
+const mbDTO = m => ({ id: m.id, kind: m.kind || 'imap', name: m.name,
+  zoho: m.kind === 'zoho' ? { dc: m.zoho?.dc, clientId: m.zoho?.clientId, shared: m.zoho?.shared || '', accountId: m.zoho?.accountId || '', accountEmail: m.zoho?.accountEmail || '', accountName: m.zoho?.accountName || '',
+    folderId: m.zoho?.folderId || '', folderName: m.zoho?.folderName || '', connected: !!m.zoho_refresh_enc, connectedAt: m.zoho?.connectedAt || null } : null, host: m.host, port: m.port, tls: m.tls, username: m.username, passwordSet: !!m.password_enc, folder: m.folder, pollMinutes: m.poll_minutes,
   onlyRules: m.only_rules, markRead: m.mark_read, backfillDays: m.backfill_days, active: m.active, lastCheckedAt: m.last_checked_at, lastError: m.last_error, lastCounts: m.last_counts,
   emails: Number(m.emails || 0), rules: Number(m.rules || 0) });
 
@@ -40,9 +43,10 @@ r.post('/mailboxes', admin, h(async (req, res) => {
 }));
 
 r.put('/mailboxes/:id', admin, h(async (req, res) => {
-  const b = mbSchema.parse(req.body);
   const { rows: [cur] } = await query('SELECT * FROM mailboxes WHERE id = $1', [req.params.id]);
   if (!cur) fail(404, 'Mailbox not found.');
+  if (cur.kind === 'zoho') return saveZoho(cur, req, res);
+  const b = mbSchema.parse(req.body);
   // Changing the server, login or folder starts reading afresh from the backfill window.
   const moved = cur.host !== b.host.toLowerCase() || cur.username !== b.username || cur.folder !== (b.folder || 'INBOX');
   await query(`UPDATE mailboxes SET name=$2, host=$3, port=$4, tls=$5, username=$6, password_enc=COALESCE($7, password_enc), folder=$8, poll_minutes=$9, only_rules=$10, mark_read=$11, backfill_days=$12, active=$13
@@ -58,6 +62,12 @@ r.delete('/mailboxes/:id', admin, h(async (req, res) => {
 
 // Test sign-in: with the form's values (before saving) or a saved mailbox.
 r.post('/mailboxes/test', admin, h(async (req, res) => {
+  if (req.body.kind === 'zoho') {
+    const mb = await zohoBox(req.body.id);
+    const shared = String(req.body.shared ?? '').trim().toLowerCase();
+    try { return res.json(await testZoho({ ...mb, zoho: { ...mb.zoho, shared, accountId: shared ? '' : String(req.body.accountId || mb.zoho.accountId || ''), folderId: String(req.body.folderId || '') } })); }
+    catch (e) { fail(400, e.message); }
+  }
   const b = mbSchema.partial({ name: true }).parse(req.body);
   let password = b.password;
   if (!password && req.body.id) password = open((await query('SELECT password_enc FROM mailboxes WHERE id = $1', [req.body.id])).rows[0]?.password_enc);
@@ -73,6 +83,89 @@ r.post('/mailboxes/:id/check', rulesTeam, h(async (req, res) => {
   if (!out.ok) fail(400, out.error);
   res.json(out);
 }));
+
+/* ---------- Zoho Mail (API): shared mailboxes and accounts without IMAP ---------- */
+async function zohoBox(id) {
+  const { rows: [mb] } = await query(`SELECT * FROM mailboxes WHERE id = $1 AND kind = 'zoho'`, [id]);
+  if (!mb) fail(404, 'Zoho mailbox not found.');
+  return mb;
+}
+const zohoErr = fn => h(async (req, res) => { try { await fn(req, res); } catch (e) { if (e.zoho) fail(400, e.message); throw e; } });
+const dcs = ZOHO_DCS.map(([v]) => v);
+
+r.get('/zoho/meta', admin, (req, res) => res.json({ dcs: ZOHO_DCS.map(([value, label]) => ({ value, label })), scopes: ZOHO_SCOPES }));
+
+// Connect: swap a Self Client code for a lasting connection, or reuse the connection of another Zoho mailbox.
+// Creates the mailbox switched off; it is switched on once a mailbox (account) and folder are chosen.
+r.post('/zoho/connect', admin, zohoErr(async (req, res) => {
+  const b = z.object({
+    mailboxId: z.coerce.number().int().positive().optional(), fromMailboxId: z.coerce.number().int().positive().optional(),
+    name: z.string().trim().max(80).optional(), dc: z.string().optional(), clientId: z.string().trim().max(200).optional(),
+    clientSecret: z.string().trim().max(200).optional(), code: z.string().trim().max(500).optional()
+  }).parse(req.body);
+  let creds;
+  if (b.fromMailboxId) {
+    const src = await zohoBox(b.fromMailboxId);
+    if (!src.zoho_refresh_enc) fail(400, 'That Zoho mailbox isn’t connected yet.');
+    creds = { dc: src.zoho.dc, clientId: src.zoho.clientId, secretEnc: src.zoho_secret_enc, refreshEnc: src.zoho_refresh_enc, connectedAt: src.zoho.connectedAt };
+  } else {
+    if (!dcs.includes(b.dc)) fail(400, 'Choose the Zoho data centre: the ending of your Zoho Mail web address (zoho.in, zoho.com, zoho.ae …).');
+    if (!b.clientId) fail(400, 'Enter the Client ID from the Zoho API console.');
+    if (!b.code) fail(400, 'Enter the code generated in the Zoho API console.');
+    let secret = b.clientSecret;
+    if (!secret && b.mailboxId) secret = open((await zohoBox(b.mailboxId)).zoho_secret_enc);
+    if (!secret) fail(400, 'Enter the Client secret from the Zoho API console.');
+    const t = await exchangeCode({ dc: b.dc, clientId: b.clientId, clientSecret: secret, code: b.code });
+    creds = { dc: b.dc, clientId: b.clientId, secretEnc: seal(secret), refreshEnc: seal(t.refreshToken), connectedAt: new Date().toISOString() };
+  }
+  let id = b.mailboxId;
+  if (id) {
+    const cur = await zohoBox(id);
+    const sameDc = cur.zoho?.dc === creds.dc;
+    await query(`UPDATE mailboxes SET zoho = $2, zoho_secret_enc = $3, zoho_refresh_enc = $4, last_error = '' WHERE id = $1`,
+      [id, sameDc ? { ...cur.zoho, dc: creds.dc, clientId: creds.clientId, connectedAt: creds.connectedAt } : { dc: creds.dc, clientId: creds.clientId, connectedAt: creds.connectedAt }, creds.secretEnc, creds.refreshEnc]);
+    forgetToken(id);
+  } else {
+    const name = b.name || 'Zoho shared mailbox';
+    id = (await query(`INSERT INTO mailboxes(name, kind, host, port, tls, username, folder, active, zoho, zoho_secret_enc, zoho_refresh_enc, backfill_days)
+      VALUES ($1,'zoho',$2,443,true,'','INBOX',false,$3,$4,$5,3) RETURNING id`, [name, `mail.zoho.${creds.dc}`, { dc: creds.dc, clientId: creds.clientId, connectedAt: creds.connectedAt }, creds.secretEnc, creds.refreshEnc])).rows[0].id;
+  }
+  const mb = await zohoBox(id);
+  let accounts = [];
+  try { accounts = await zohoAccounts(mb); }
+  catch (e) { return res.status(201).json({ id, dc: creds.dc, accounts: [], warning: e.message }); }
+  res.status(201).json({ id, dc: creds.dc, accounts });
+}));
+
+r.get('/zoho/:id/accounts', admin, zohoErr(async (req, res) => res.json({ accounts: await zohoAccounts(await zohoBox(req.params.id)) })));
+
+r.get('/zoho/:id/folders', admin, zohoErr(async (req, res) => {
+  const mb = await zohoBox(req.params.id);
+  const accountId = String(req.query.accountId || mb.zoho.accountId || '');
+  if (!/^\d+$/.test(accountId)) fail(400, 'Choose the Zoho mailbox first.');
+  res.json({ folders: await zohoFolders(mb, accountId) });
+}));
+
+const zohoSchema = z.object({
+  name: z.string().trim().min(2, 'Give the mailbox a name.').max(80),
+  shared: z.string().trim().toLowerCase().max(200).default(''),
+  accountId: z.string().trim().regex(/^\d*$/).default(''), accountEmail: z.string().trim().max(200).default(''), accountName: z.string().trim().max(200).default(''),
+  folderId: z.string().trim().regex(/^\d*$/).default(''), folderName: z.string().trim().max(200).default(''),
+  pollMinutes: z.coerce.number().int().min(1).max(1440).default(5), onlyRules: z.boolean().default(true), markRead: z.boolean().default(false),
+  backfillDays: z.coerce.number().int().min(0).max(90).default(3), active: z.boolean().default(true)
+});
+async function saveZoho(cur, req, res) {
+  const b = zohoSchema.parse(req.body);
+  if (!cur.zoho_refresh_enc) fail(400, 'Connect this mailbox to Zoho first.');
+  if (b.shared && !/^[^\s@]+@[^\s@]+\.[^\s@]+$|^\d+$/.test(b.shared)) fail(400, 'Enter the shared mailbox’s email address, for example noc@trexo.money.');
+  if (!b.shared && !b.accountId) fail(400, 'Enter the shared mailbox address, or choose a Zoho mailbox.');
+  if (b.shared) Object.assign(b, { accountId: '', accountEmail: '', accountName: '', folderId: '', folderName: '' });
+  const moved = (cur.zoho?.shared || '') !== b.shared || (cur.zoho?.accountId || '') !== b.accountId || (cur.zoho?.folderId || '') !== b.folderId;
+  const zoho = { ...cur.zoho, ...(moved ? { atMark: [] } : {}), shared: b.shared, accountId: b.accountId, accountEmail: b.accountEmail, accountName: b.accountName, folderId: b.folderId, folderName: b.shared ? '' : b.folderName || (b.folderId ? '' : 'Inbox') };
+  await query(`UPDATE mailboxes SET name=$2, username=$3, folder=$4, zoho=$5, poll_minutes=$6, only_rules=$7, mark_read=$8, backfill_days=$9, active=$10 ${moved ? ', last_received = NULL' : ''} WHERE id=$1`,
+    [cur.id, b.name, b.shared || b.accountEmail || b.accountName || 'Zoho mailbox', b.shared ? 'Shared mailbox' : zoho.folderName || 'Inbox', zoho, b.pollMinutes, b.onlyRules, b.markRead, b.backfillDays, b.active]);
+  res.json({ ok: true });
+}
 
 /* ---------- read rules ---------- */
 const list = z.array(z.string().trim().min(1).max(200)).max(50).default([]);

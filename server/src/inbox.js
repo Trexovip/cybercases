@@ -12,6 +12,7 @@ import { readWithRules, readWithClaude, matchNotice, kindOf, claudeReady } from 
 import { emit } from './webhooks.js';
 import { findRule, readWithLabels } from './mailrules.js';
 import { open } from './secret.js';
+import { pollZoho } from './zoho.js';
 
 const DIR = process.env.UPLOAD_DIR || './uploads';
 const KEEP = { 'application/pdf': '.pdf', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'text/plain': '.txt', 'text/csv': '.csv' };
@@ -133,6 +134,7 @@ export async function testMailbox(mb) {
 /** Reads new emails from one mailbox. Only the sender and subject are fetched first; the full email is
     downloaded only when a rule matches (or when the mailbox reads everything). Picks up where it left off by UID. */
 export async function pollMailbox(mb, { limit = 200 } = {}) {
+  if (mb.kind === 'zoho') return pollZoho(mb, { ingest, stripHtml, limit });
   const counts = { seen: 0, matched: 0, added: 0, skipped: 0 };
   let client;
   try {

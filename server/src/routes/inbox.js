@@ -54,7 +54,7 @@ r.get('/', h(async (req, res) => {
   ]);
   const c = Object.fromEntries(counts.rows.map(x => [x.status, x.n]));
   res.json({ items: items.rows.map(i => dto(i, req.user)), counts: { new: c.new || 0, pending: c.pending || 0, applied: (c.converted || 0) + (c.linked || 0), ignored: c.ignored || 0 }, approval: (await getSettings()).inboxApproval !== false,
-    mailbox: { ready: imapReady() || mbs.length > 0, address: [...mbs.map(m => m.username), ...(imapReady() ? [process.env.IMAP_USER] : [])].join(', '), count: mbs.length + (imapReady() ? 1 : 0), errors: mbs.filter(m => m.last_error).map(m => `${m.name}: ${m.last_error}`), rules: rules, claude: claudeReady() } });
+    mailbox: { ready: imapReady() || mbs.length > 0, address: [...new Set([...mbs.map(m => m.username).filter(Boolean), ...(imapReady() ? [process.env.IMAP_USER] : [])])].join(', '), count: mbs.length + (imapReady() ? 1 : 0), errors: mbs.filter(m => m.last_error).map(m => `${m.name}: ${m.last_error}`), rules: rules, claude: claudeReady() } });
 }));
 
 r.get('/:id', h(async (req, res) => res.json(dto(await load(req.params.id), req.user, true))));

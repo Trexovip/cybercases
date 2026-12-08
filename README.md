@@ -126,6 +126,25 @@ The second approver can be switched off under Staff & settings → Rules (then t
 
 **Fields to read.** In each rule, choose the fields to read and mark the keywords that come before each one in the email (several per field, e.g. Case / ACK no. = *Acknowledgement No*, *Ack No*). Only those fields are read, unless *Also fill in other details automatically* is ticked. **Try an email** shows which chosen fields weren't found with your keywords.
 
+## Zoho shared mailbox (v8)
+
+Email setup → Mailboxes → **Add Zoho mailbox (shared mailbox)** reads a Zoho Mail shared mailbox (for example noc@ or cyber@)
+through Zoho's own API, with no IMAP and no password. The same read rules decide which emails are picked up, and the emails
+land in the Inbox as Unclaimed like any other.
+
+1. Pick a Zoho user who is a **member of the shared mailbox** (a dedicated user such as cyberdesk@ is best).
+2. Signed in as that user, open the Zoho API console for your data centre (api-console.zoho.in, .com, .ae …) →
+   **Add Client → Self Client**. Copy the Client ID and Client Secret.
+3. **Generate Code** tab, scope:
+   `ZohoMail.accounts.READ,ZohoMail.folders.READ,ZohoMail.messages.READ,ZohoMail.messages.UPDATE`,
+   10 minutes → Create, copy the code.
+4. In the app: data centre, Client ID, Client secret, code → **Connect**. Then choose **A shared mailbox**, type its address,
+   **Test connection**, **Save**.
+
+A second Zoho mailbox can reuse the same connection (no new code). The refresh token and client secret are stored encrypted.
+The mailbox can also read a user's own Zoho mailbox (any folder) where IMAP is switched off.
+Emails are left unread and unassigned in Zoho unless "mark as read" is ticked (which marks them read for everyone in the shared mailbox).
+
 ## Deploy on Railway (one service, database built in)
 
 The Docker image carries its own PostgreSQL, so there is nothing else to create or connect.

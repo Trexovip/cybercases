@@ -415,3 +415,12 @@ ALTER TABLE inbox_items ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
 ALTER TABLE inbox_items ADD COLUMN IF NOT EXISTS review_note TEXT NOT NULL DEFAULT '';
 -- Rules: only the chosen fields are read, each found by its keywords. auto_others also fills the rest automatically.
 ALTER TABLE mail_rules ADD COLUMN IF NOT EXISTS auto_others BOOLEAN NOT NULL DEFAULT true;
+
+-- ---------- v8: Zoho Mail mailboxes read through the Zoho Mail API (shared mailboxes included) (safe to re-run) ----------
+ALTER TABLE inbox_items DROP CONSTRAINT IF EXISTS inbox_items_source_check;
+ALTER TABLE inbox_items ADD CONSTRAINT inbox_items_source_check CHECK (source IN ('imap','zoho','upload','paste','demo'));
+ALTER TABLE mailboxes ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'imap';              -- imap | zoho
+ALTER TABLE mailboxes ADD COLUMN IF NOT EXISTS zoho JSONB NOT NULL DEFAULT '{}';                -- dc, clientId, accountId, accountEmail, accountName, folderId, folderName, connectedAs
+ALTER TABLE mailboxes ADD COLUMN IF NOT EXISTS zoho_secret_enc TEXT NOT NULL DEFAULT '';        -- client secret, encrypted
+ALTER TABLE mailboxes ADD COLUMN IF NOT EXISTS zoho_refresh_enc TEXT NOT NULL DEFAULT '';       -- refresh token, encrypted
+ALTER TABLE mailboxes ADD COLUMN IF NOT EXISTS last_received BIGINT;                            -- newest Zoho receivedTime read (ms)
