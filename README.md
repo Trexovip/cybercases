@@ -126,6 +126,36 @@ The second approver can be switched off under Staff & settings → Rules (then t
 
 **Fields to read.** In each rule, choose the fields to read and mark the keywords that come before each one in the email (several per field, e.g. Case / ACK no. = *Acknowledgement No*, *Ack No*). Only those fields are read, unless *Also fill in other details automatically* is ticked. **Try an email** shows which chosen fields weren't found with your keywords.
 
+## Deploy on Railway (one service, database built in)
+
+The Docker image carries its own PostgreSQL, so there is nothing else to create or connect.
+On the first visit the app asks you to create the admin username and password.
+
+1. Put this folder in a private GitHub repository (`Dockerfile` and `railway.json` at the top).
+2. railway.app → **New Project → Deploy from GitHub repo** → pick the repository.
+3. On the new service: right-click → **Attach volume**, mount path **`/data`**.
+   The database, uploaded files and the generated login secret all live there; without the volume they are lost on every redeploy.
+4. Service → **Settings → Networking → Generate Domain**.
+5. Open the address. The **Set up Cyber Case Desk** page asks for company name, your name, admin username and password.
+   After that the page is the normal sign-in, and the setup page can never be used again.
+
+No variables are required. Optional ones:
+
+| Variable | What it does |
+|---|---|
+| `SETUP_CODE` | The setup page also asks for this code, so nobody else can claim a fresh installation before you |
+| `APP_URL` | Your web address, used for links in emails |
+| `ANTHROPIC_API_KEY` | Turns on the Claude features |
+| `JWT_SECRET`, `MAIL_SECRET` | Set your own instead of the generated ones |
+| `DATABASE_URL` | Use an outside PostgreSQL instead of the built-in one |
+
+Any other Docker host works the same way:
+```
+docker build -t cyber-case-desk .
+docker run -d -p 4000:4000 -v ccd-data:/data --name ccd cyber-case-desk
+```
+Back up the `/data` volume (Railway: volume → Backups) before entering real cases.
+
 ## Try the demo
 
 **On your computer, one command** (needs Docker Desktop):
