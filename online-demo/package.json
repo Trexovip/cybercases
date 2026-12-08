@@ -1,0 +1,22 @@
+{
+  "name": "ccd-online-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare-db": "node -e \"const fs=require('fs');fs.mkdirSync('public',{recursive:true});fs.copyFileSync('node_modules/@electric-sql/pglite/dist/pglite.data','public/pglite-fs.wasm')\"",
+    "dev": "npm run prepare-db && vite",
+    "build": "npm run prepare-db && vite build && node -e \"for(const f of require('fs').readdirSync('dist/assets'))if(f.endsWith('.data'))require('fs').unlinkSync('dist/assets/'+f)\"",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.2",
+    "@vitejs/plugin-react": "^4.7.0",
+    "buffer": "^6.0.3",
+    "js-sha256": "^1.1.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.30.6",
+    "vite": "^5.4.21",
+    "zod": "^3.25.76"
+  }
+}

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cyber Case Desk demo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    #boot{position:fixed;inset:0;display:grid;place-items:center;background:#12304f;color:#fff;font:16px/1.5 "Public Sans",system-ui,sans-serif;z-index:9999}
+    #boot .box{max-width:440px;padding:24px;text-align:center}
+    #boot .seal{width:54px;height:54px;border:2px solid #fff;border-radius:50%;display:grid;place-items:center;font-weight:800;margin:0 auto 16px}
+    #boot h1{font-size:24px;margin:0 0 6px}#boot p{margin:0;color:#c6d3e2}
+    #boot .bar{height:6px;background:rgba(255,255,255,.18);border-radius:99px;margin:20px 0 10px;overflow:hidden}
+    #boot .bar i{display:block;height:100%;width:8%;background:#f2b544;border-radius:99px;transition:width .4s}
+    #boot small{color:#9fb3c8}
+    @media (prefers-reduced-motion:reduce){#boot .bar i{transition:none}}
+  </style>
+</head>
+<body>
+  <div id="boot"><div class="box"><div class="seal">CC</div><h1>Cyber Case Desk</h1><p>Starting the online demo. The full app and its database run inside this page, so it takes a few seconds.</p>
+    <div class="bar"><i id="bootbar"></i></div><small id="bootmsg">Starting the database…</small></div></div>
+  <div id="root"></div>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+# Full working demo on your own computer, with sample data and one-click logins.
+#   docker compose -f docker-compose.demo.yml up --build
+# then open http://localhost:4000   (password for every demo login: Demo@1234)
+# Every restart reloads the demo data. Stop with Ctrl+C; remove everything with: docker compose -f docker-compose.demo.yml down -v
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ccd
+      POSTGRES_PASSWORD: ccd_demo_password
+      POSTGRES_DB: cyber_case_desk
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ccd -d cyber_case_desk"]
+      interval: 3s
+      retries: 20
+  app:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    ports: ["4000:4000"]
+    environment:
+      DATABASE_URL: postgres://ccd:ccd_demo_password@db:5432/cyber_case_desk
+      JWT_SECRET: demo-only-secret-0b6f2c9e4a7d4f1e8c3b5a9d2e6f7a1c
+      DEMO_MODE: "true"
+      COOKIE_SECURE: "false"          # plain http on your computer
+      APP_URL: http://localhost:4000
+      SMTP_HOST: console              # emails are printed in the log, not sent
+      WHATSAPP_PROVIDER: console
